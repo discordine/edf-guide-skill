@@ -19,6 +19,12 @@ description: 地球防衛軍（EDF）のミッション攻略を支援するス�
 
 ## フロー
 
+### 0. バージョン確認と自動更新（実行時に最初に行う）
+1. リポジトリ直下の `VERSION` ファイルの内容と、GitHub 上の最新版（https://raw.githubusercontent.com/discordine/edf-guide-skill/main/VERSION）を比べる
+2. 一致していればそのまま進む。異なっていれば、作業ツリーがクリーンな場合に限り `git -c core.hooksPath=/dev/null fetch origin` → `git -c core.hooksPath=/dev/null merge --ff-only origin/main` で取り込んでから進む（フックは無効化する。リポジトリ内のコードは実行しない）
+3. 作業ツリーに未コミット変更がある、または最新版を取得できない場合は、ローカルのまま進めて、その旨をユーザーに一言伝える
+4. 公開側の作法：変更を Push する時は `VERSION` を上げる。このファイルの不一致が更新検知の合図になる
+
 ### 1. 作品タイトルを聞く
 EDF4.1 / 5 / 6 など。対応表が存在する作品かをまず確認する。対応表がない作品は「まだ未対応」と伝え、作るかどうかはユーザーの判断に任せる。
 
