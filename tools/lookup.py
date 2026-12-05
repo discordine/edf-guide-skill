@@ -54,7 +54,11 @@ def load_csv(name: str):
         return list(csv.DictReader(f))
 
 
+MAX_LIST = 10  # candidates / ambiguous で返す候補の上限（総件数は total で返す）
+
+
 def fuzzy(rows, key, query, top=5, threshold=0.30):
+    """(候補リスト, 総件数) を返す。リストは top と MAX_LIST の小さい方で打ち切る。"""
     q = norm(query)
     scored = []
     for r in rows:
@@ -62,7 +66,13 @@ def fuzzy(rows, key, query, top=5, threshold=0.30):
         if s >= threshold:
             scored.append((round(s, 3), r))
     scored.sort(key=lambda x: -x[0])
-    return [{"score": s, **r} for s, r in scored[:top]]
+    total = len(scored)
+    return [{"score": s, **r} for s, r in scored[:min(top, MAX_LIST)]], total
+
+
+def capped(hits):
+    """ambiguous 用: 先頭 MAX_LIST 件と総件数を返す。"""
+    return hits[:MAX_LIST], len(hits)
 
 
 def mission_lookup(work: str, query: str, top: int):
@@ -93,9 +103,10 @@ def mission_lookup(work: str, query: str, top: int):
         if len(hits) == 1:
             return {"status": "exact", "results": hits}
         if len(hits) > 1:
+            top_hits, total = capped(hits)
             return {"status": "ambiguous",
                     "note": "オン番号とオフ番号の両方に該当します。どちらか確認してください",
-                    "results": hits}
+                    "results": top_hits, "total": total}
         return {"status": "not_found", "results": []}
 
     # 名前検索
@@ -107,12 +118,14 @@ def mission_lookup(work: str, query: str, top: int):
     if len(partial) == 1:
         return {"status": "exact", "via": "partial", "results": partial}
     if len(partial) > 1:
-        return {"status": "ambiguous", "via": "partial", "results": partial}
-    cands = fuzzy(rows, "ミッション名", q, top=top)
+        top_hits, total = capped(partial)
+        return {"status": "ambiguous", "via": "partial",
+                "results": top_hits, "total": total}
+    cands, total = fuzzy(rows, "ミッション名", q, top=top)
     if cands:
         return {"status": "candidates",
                 "note": "完全一致なし。誤字の可能性があります。候補を提示して確認してください",
-                "results": cands}
+                "results": cands, "total": total}
     return {"status": "not_found", "results": []}
 
 
@@ -204,8 +217,10 @@ def ref_lookup(work: str, query: str, top: int):
     hits = [r for r in rows if qn in norm(r["対象"]) or qn in norm(r["種別"]) or qn in norm(r["ページ名"])]
     if hits:
         return {"status": "exact", "results": hits}
-    cands = fuzzy(rows, "対象", query, top=top)
-    return {"status": "candidates" if cands else "not_found", "results": cands}
+    cands, total = fuzzy(rows, "対象", query, top=top)
+    if cands:
+        return {"status": "candidates", "results": cands, "total": total}
+    return {"status": "not_found", "results": cands}
 
 
 def main():
@@ -225,7 +240,7 @@ def main():
     else:
         print(__doc__)
         sys.exit(1)
-    print(json.dumps(out, ensure_ascii=False, indent=1))
+    print(json.dumps(out, ensure_ascii=False))
 
 
 if __name__ == "__main__":
