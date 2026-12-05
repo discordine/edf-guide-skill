@@ -91,3 +91,5 @@ python3 tools/lookup.py pool edf41 星喰らい
     - EDF5: https://w.atwiki.jp/edf5/
     - EDF6: https://w.atwiki.jp/edf6/
 - 対応表は上記 Wiki の一覧ページ等から作成した二次データです。本リポジトリは非公式のファンメイドであり、ゲーム公式とは関係ありません
+## ライセンス
+- 本スキル（コード・ドキュメント・同梱データ）: GNU General Public License v3.0（LICENSE ファイル参照）
