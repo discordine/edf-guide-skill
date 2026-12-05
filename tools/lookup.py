@@ -10,7 +10,8 @@
       参照ページ索引を対象/ページ名で検索（部分一致、なければ曖昧候補）
   python3 lookup.py pool <作品> <ミッション番号または名前>
       INF縛りで「前のミッションまで」に取得可能な武器レベルの上限を返す
-      （本編はドロップ表のINFERNO上限の累積最大値、DLCは星喰らいまで全所持想定）
+      （EDF5/6: 進行順 本編→DLC1→DLC2 のINFERNO上限の累積最大値。
+       EDF4.1: 本編は累積最大値、DLCは本編最終ミッション上限に固定）
 
 出力は JSON。status は exact / candidates / ambiguous / not_found のいずれか。
 exact 以外では自動確定せず、候補をユーザーに提示して確認すること（SKILL.md フロー2）。
@@ -118,9 +119,11 @@ def mission_lookup(work: str, query: str, top: int):
 def pool_lookup(work: str, query: str):
     """INF縛りで「前のミッションまで」に取得可能な武器レベルの上限を返す。
 
-    本編: ドロップ表（オフライン）で対象ミッションより前のミッションの
-    INFERNO上限の累積最大値。DLC: 本編最終ミッションまでの武器を全部
-    持っている想定（本編最終ミッションのINFERNO上限）で固定。
+    EDF5/EDF6: 進行順（本編→DLC1→DLC2）で、対象ミッションより前に来る
+    全ミッションの INFERNO上限の累積最大値。ドロップ表のDLC行は
+    オフ番号列に missions.csv のオン番号（DLC1-01 形式）をキーとして持つ。
+    EDF4.1: 本編は累積最大値、DLCは本編最終ミッションのINFERNO上限で固定
+    （4.1は本編最終上限＝ゲーム内最大レベルのため固定で足りる）。
     """
     drops = load_csv(f"{work}_drop_levels.csv")
     if drops is None:
@@ -135,20 +138,62 @@ def pool_lookup(work: str, query: str):
         v = (d.get("INFERNO上限") or "").strip()
         return int(v) if v.isdigit() else None
 
-    final_max = max(v for v in (inf_hi(d) for d in drops) if v is not None)
-    if m["区分"] != "本編":
-        return {"status": "exact", "mission": m, "max_weapon_level": final_max,
-                "note": "DLCは本編最終ミッションまでの武器を全部持っている想定"}
-    if not (m["オフ番号"] or "").isdigit():
-        return {"status": "exact", "mission": m, "max_weapon_level": None,
-                "note": "オフライン版のないミッション（オンライン専用）のためドロップ表にデータなし"}
-    off = int(m["オフ番号"])
-    prev = [d for d in drops if int(d["オフ番号"]) < off]
-    maxlv = max((v for v in (inf_hi(d) for d in prev) if v is not None), default=0)
-    own = next((d for d in drops if int(d["オフ番号"]) == off), None)
-    return {"status": "exact", "mission": m, "max_weapon_level": maxlv,
-            "note": "対象ミッションより前のミッションのINFERNOドロップ上限の累積最大値",
-            "mission_drop_inferno": {"下限": own["INFERNO下限"], "上限": own["INFERNO上限"]} if own else None}
+    def own_drop(d):
+        return {"下限": d["INFERNO下限"], "上限": d["INFERNO上限"]} if d else None
+
+    if work == "edf41":
+        final_max = max(v for v in (inf_hi(d) for d in drops) if v is not None)
+        if m["区分"] != "本編":
+            return {"status": "exact", "mission": m, "max_weapon_level": final_max,
+                    "note": "DLCは本編最終ミッションまでの武器を全部持っている想定"}
+        if not (m["オフ番号"] or "").isdigit():
+            return {"status": "exact", "mission": m, "max_weapon_level": None,
+                    "note": "オフライン版のないミッション（オンライン専用）のためドロップ表にデータなし"}
+        off = int(m["オフ番号"])
+        prev = [d for d in drops if int(d["オフ番号"]) < off]
+        maxlv = max((v for v in (inf_hi(d) for d in prev) if v is not None), default=0)
+        own = next((d for d in drops if int(d["オフ番号"]) == off), None)
+        return {"status": "exact", "mission": m, "max_weapon_level": maxlv,
+                "note": "対象ミッションより前のミッションのINFERNOドロップ上限の累積最大値",
+                "mission_drop_inferno": own_drop(own)}
+
+    # EDF5 / EDF6: 本編行（オフ番号が数値）とDLC行（オフ番号列が DLCx-yy）を分ける
+    main_rows = [d for d in drops if (d.get("オフ番号") or "").strip().isdigit()]
+    dlc_rows = {}
+    for d in drops:
+        mm = re.fullmatch(r"(?i)(DLC[12])-(\d{1,2})", (d.get("オフ番号") or "").strip())
+        if mm:
+            dlc_rows[f"{mm.group(1).upper()}-{int(mm.group(2)):02d}"] = d
+    main_final = max((v for v in (inf_hi(d) for d in main_rows) if v is not None), default=0)
+
+    if m["区分"] == "本編":
+        if not (m["オフ番号"] or "").isdigit():
+            return {"status": "exact", "mission": m, "max_weapon_level": None,
+                    "note": "オフライン版のないミッション（オンライン専用）のためドロップ表にデータなし"}
+        off = int(m["オフ番号"])
+        prev = [d for d in main_rows if int(d["オフ番号"]) < off]
+        maxlv = max((v for v in (inf_hi(d) for d in prev) if v is not None), default=0)
+        own = next((d for d in main_rows if int(d["オフ番号"]) == off), None)
+        return {"status": "exact", "mission": m, "max_weapon_level": maxlv,
+                "note": "対象ミッションより前のミッションのINFERNOドロップ上限の累積最大値",
+                "mission_drop_inferno": own_drop(own)}
+
+    # DLC: 本編全行 + 先行するDLC区分の全行 + 同区分の先行行 の累積最大
+    cat = m["区分"]
+    num = int(m["オン番号"].split("-")[1])
+    order = ["DLC1", "DLC2"]
+    vals = [main_final]
+    for c in order:
+        rows = [d for k, d in dlc_rows.items() if k.startswith(c + "-")]
+        if order.index(c) < order.index(cat):
+            vals += [v for v in (inf_hi(d) for d in rows) if v is not None]
+        elif c == cat:
+            vals += [v for v in (inf_hi(d) for d in rows
+                          if int(d["オフ番号"].split("-")[1]) < num) if v is not None]
+    own = dlc_rows.get(m["オン番号"])
+    return {"status": "exact", "mission": m, "max_weapon_level": max(vals),
+            "note": "進行順（本編→DLC1→DLC2）で対象ミッションより前の全ミッションのINFERNOドロップ上限の累積最大値",
+            "mission_drop_inferno": own_drop(own)}
 
 
 def ref_lookup(work: str, query: str, top: int):
